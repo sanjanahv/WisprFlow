@@ -84,12 +84,41 @@ function openPreview(id, name) {
 $("#close-preview").onclick = () => preview.close();
 preview.addEventListener("click", (event) => { if (event.target === preview) preview.close(); });
 
-function speak(message) {
-  if (!("speechSynthesis" in window) || recorder?.state === "recording" || localStorage.getItem("flowfiles-muted") === "yes") return;
-  window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(message);
-  utterance.rate = 1.12;
-  window.speechSynthesis.speak(utterance);
+let currentTTSAudio = null;
+
+async function speak(message, lang = "en-IN") {
+  if (!message || recorder?.state === "recording" || localStorage.getItem("flowfiles-muted") === "yes") return;
+  if (currentTTSAudio) {
+    currentTTSAudio.pause();
+    currentTTSAudio = null;
+  }
+  window.speechSynthesis?.cancel();
+
+  // Try server-side Sarvam Bulbul v4 Flash first
+  try {
+    const res = await fetch("/api/voice/speak", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({text: message.slice(0, 300), language_code: lang})
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.audio_base64) {
+        currentTTSAudio = new Audio(`data:audio/wav;base64,${data.audio_base64}`);
+        currentTTSAudio.play().catch(() => {});
+        return;
+      }
+    }
+  } catch (err) {
+    // Fallback below
+  }
+
+  // Local Web Speech synthesis fallback
+  if ("speechSynthesis" in window) {
+    const utterance = new SpeechSynthesisUtterance(message);
+    utterance.rate = 1.15;
+    window.speechSynthesis.speak(utterance);
+  }
 }
 
 function show(data) {
@@ -242,7 +271,8 @@ async function startRecording() {
         const data = await response.json();
         if (!response.ok) throw Error(data.detail || "Transcription failed");
         input.value = data.text;
-        setStage("processing", `Heard: ${data.text}`);
+        toast(`Heard: "${data.text}"`);
+        setStage("processing", `Heard: “${data.text}”`);
         await run(data.text);
       } catch (error) {
         show({type: "error", message: `Voice unavailable: ${error.message}. Typed input is ready.`});

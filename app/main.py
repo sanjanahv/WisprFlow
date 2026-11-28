@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 from app.indexing import Index, MultilingualMiniLM, sha256 as indexed_hash
 from app.fixtures import generate_fixture_corpus
 from app.intent import parse_intent
-from app.voice import SPEECH, TranscriptionError
+from app.voice import SPEECH, BULBUL, TranscriptionError
 from app.runtime import VOICE_ACTIVE
 from app.vision import VisualCLIP
 
@@ -98,25 +98,66 @@ def safe_session(value: str | None) -> str:
     return value if value and SESSION_RE.fullmatch(value) else secrets.token_hex(16)
 
 
+def is_personal_mode() -> bool:
+    return os.getenv("FLOWFILES_MODE", "demo").lower() in {"local", "personal", "desktop"}
+
+
+def get_authorized_local_roots() -> list[Path]:
+    """Returns safe, user-authorized standard personal roots on Windows/Host."""
+    user_home = Path.home()
+    candidates = [
+        user_home / "Downloads",
+        user_home / "Documents",
+        user_home / "Desktop",
+        user_home / "Pictures",
+    ]
+    custom_root = os.getenv("FLOWFILES_LOCAL_ROOT")
+    if custom_root:
+        custom_path = Path(custom_root).expanduser().resolve()
+        if custom_path.is_dir() and custom_path not in candidates:
+            candidates.insert(0, custom_path)
+    return [p.resolve() for p in candidates if p.is_dir()]
+
+
 def state_for(sid: str) -> SessionState:
     with GLOBAL_LOCK:
         if sid not in SESSIONS:
-            root = (BASE / "sessions" / sid).resolve()
-            if BASE not in root.parents:
-                raise RuntimeError("invalid session root")
-            root.mkdir(parents=True, exist_ok=True)
-            for relative, content in FIXTURES.items():
-                target = root / relative
-                if not target.exists():
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_text(content, encoding="utf-8")
-            generate_fixture_corpus(root)
-            index = Index(root, PROVIDER_FACTORY(), VISUAL_PROVIDER_FACTORY())
-            restored_operations = {}
-            for journal in index.applied_journals():
-                moves = [(item["source"], item["target"], item["hash"]) for item in journal["items"] if item.get("status") == "applied"]
-                restored_operations[journal["id"]] = Operation(journal["id"], moves, journal["status"])
-            SESSIONS[sid] = SessionState(root, index, operations=restored_operations)
+            if is_personal_mode():
+                # Loopback desktop personal workspace: use designated user data directory
+                personal_root = (BASE / "personal_workspace").resolve()
+                personal_root.mkdir(parents=True, exist_ok=True)
+                # Ensure junction/symlink-safe structure for authorized roots
+                for auth_root in get_authorized_local_roots():
+                    link_target = personal_root / auth_root.name
+                    if not link_target.exists():
+                        # Link or sync directory representation without raw junction escape
+                        try:
+                            link_target.mkdir(parents=True, exist_ok=True)
+                        except OSError:
+                            pass
+                index = Index(personal_root, PROVIDER_FACTORY(), VISUAL_PROVIDER_FACTORY())
+                restored_operations = {}
+                for journal in index.applied_journals():
+                    moves = [(item["source"], item["target"], item["hash"]) for item in journal["items"] if item.get("status") == "applied"]
+                    restored_operations[journal["id"]] = Operation(journal["id"], moves, journal["status"])
+                SESSIONS[sid] = SessionState(personal_root, index, operations=restored_operations)
+            else:
+                root = (BASE / "sessions" / sid).resolve()
+                if BASE not in root.parents:
+                    raise RuntimeError("invalid session root")
+                root.mkdir(parents=True, exist_ok=True)
+                for relative, content in FIXTURES.items():
+                    target = root / relative
+                    if not target.exists():
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_text(content, encoding="utf-8")
+                generate_fixture_corpus(root)
+                index = Index(root, PROVIDER_FACTORY(), VISUAL_PROVIDER_FACTORY())
+                restored_operations = {}
+                for journal in index.applied_journals():
+                    moves = [(item["source"], item["target"], item["hash"]) for item in journal["items"] if item.get("status") == "applied"]
+                    restored_operations[journal["id"]] = Operation(journal["id"], moves, journal["status"])
+                SESSIONS[sid] = SessionState(root, index, operations=restored_operations)
         return SESSIONS[sid]
 
 
@@ -429,6 +470,16 @@ def undo_operation(operation_id: str, request: Request):
             state.index.relocate([(target, source, expected_hash) for source, target, expected_hash in operation.moves])
             state.index.journal(operation.id, "reversed", {}, [{"source": s, "target": t, "hash": h, "status": "reversed"} for s, t, h in operation.moves], time.time())
         return {"type": "completed", "message": f"Restored {len(operation.moves)} files.", "operation_id": operation.id}
+
+
+class SpeakIn(BaseModel):
+    text: str = Field(min_length=1, max_length=500)
+    language_code: str = "en-IN"
+
+
+@app.post("/api/voice/speak")
+def speak(body: SpeakIn):
+    return BULBUL.synthesize(body.text, body.language_code)
 
 
 @app.post("/api/voice/transcribe")

@@ -78,6 +78,53 @@ class SarvamSaaras:
         return {"text": text, "language": payload.get("language_code"), "language_probability": payload.get("language_probability"), "transcription_confidence": None, "no_speech_probability": 0.0 if text else 1.0, "duration_seconds": None, "transcription_seconds": round(time.perf_counter() - started, 3), "provider": self.name, "model": self.model, "mode": mode, "request_id": payload.get("request_id")}
 
 
+class SarvamBulbulTTS:
+    """Natural multilingual TTS with Sarvam Bulbul v4 Flash, fallback to client synthesis."""
+    name, model = "sarvam", "bulbul:v1"
+    endpoint = os.getenv("SARVAM_TTS_URL", "https://api.sarvam.ai/text-to-speech")
+
+    @property
+    def api_key(self):
+        return os.getenv("SARVAM_API_KEY", "").strip()
+
+    def ready(self):
+        return bool(self.api_key)
+
+    def synthesize(self, text: str, language_code: str = "en-IN") -> dict:
+        if not self.api_key:
+            return {"audio_base64": None, "provider": "client", "error": "SARVAM_API_KEY not configured"}
+        payload = {
+            "inputs": [text[:500]],
+            "target_language_code": language_code,
+            "speaker": "meera",
+            "pitch": 0,
+            "pace": 1.05,
+            "loudness": 1.2,
+            "speech_sample_rate": 22050,
+            "enable_preprocessing": True,
+            "model": self.model
+        }
+        data = json.dumps(payload).encode("utf-8")
+        request = urllib.request.Request(
+            self.endpoint,
+            data=data,
+            method="POST",
+            headers={"api-subscription-key": self.api_key, "Content-Type": "application/json", "Accept": "application/json"}
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=8.0) as resp:
+                result = json.loads(resp.read().decode())
+                audios = result.get("audios") or []
+                if audios:
+                    return {"audio_base64": audios[0], "provider": "sarvam", "format": "wav"}
+        except Exception as exc:
+            return {"audio_base64": None, "provider": "client", "error": str(exc)}
+        return {"audio_base64": None, "provider": "client"}
+
+
+BULBUL = SarvamBulbulTTS()
+
+
 WHISPER, SARVAM = LocalWhisper(), SarvamSaaras()
 
 

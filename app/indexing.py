@@ -374,7 +374,7 @@ class Index:
                 visual_query = np.average(np.asarray(concept_vectors), axis=0, weights=concept_weights) if concept_vectors else np.empty(0, dtype=np.float32)
                 if visual_query.size:
                     visual_query = visual_query / max(np.linalg.norm(visual_query), 1e-8)
-                if bridge_score >= 0.30 and visual_query.size:
+                if bridge_score >= 0.45 and visual_query.size:
                     for row in db.execute("SELECT v.vector,f.* FROM visuals v JOIN files f ON f.id=v.file_id WHERE v.model_id=? AND f.status='ready'", (self.visual_provider.model_id,)):
                         relative = row["relative_path"]
                         if folder and not relative.lower().startswith(folder.lower().rstrip("/") + "/"):
@@ -382,7 +382,7 @@ class Index:
                         if extensions and Path(relative).suffix.lower().lstrip(".") not in extensions:
                             continue
                         score = float(np.dot(visual_query, np.frombuffer(row["vector"], dtype=np.float32)))
-                        if score < 0.20:
+                        if score < 0.28:
                             continue
                         item = by_file.get(row["id"])
                         if item:
