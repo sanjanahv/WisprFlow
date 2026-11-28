@@ -33,3 +33,4 @@ recordings/
 benchmark_outputs/
 playwright-report/
 test-results/
+tmp/

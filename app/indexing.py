@@ -8,6 +8,7 @@ import os
 import sqlite3
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -168,6 +169,14 @@ CREATE TABLE IF NOT EXISTS chunks (
  model_id TEXT NOT NULL,
  UNIQUE(file_id, ordinal, model_id)
 );
+CREATE TABLE IF NOT EXISTS visuals (
+ file_id INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
+ vector BLOB NOT NULL, model_id TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS visual_concepts (
+ label TEXT NOT NULL, vector BLOB NOT NULL, model_id TEXT NOT NULL,
+ PRIMARY KEY(label, model_id)
+);
 CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(text, content='chunks', content_rowid='id', tokenize='unicode61');
 CREATE TRIGGER IF NOT EXISTS chunks_ai AFTER INSERT ON chunks BEGIN INSERT INTO chunks_fts(rowid,text) VALUES(new.id,new.text); END;
 CREATE TRIGGER IF NOT EXISTS chunks_ad AFTER DELETE ON chunks BEGIN INSERT INTO chunks_fts(chunks_fts,rowid,text) VALUES('delete',old.id,old.text); END;
@@ -179,35 +188,46 @@ CREATE TABLE IF NOT EXISTS operations (
 
 
 class Index:
-    def __init__(self, root: Path, provider: EmbeddingProvider | None = None):
+    def __init__(self, root: Path, provider: EmbeddingProvider | None = None, visual_provider=None):
         self.root = root.resolve()
         self.provider = provider or MultilingualMiniLM()
+        self.visual_provider = visual_provider
         self.db_path = self.root / ".flowfiles.sqlite3"
         self._lock = threading.RLock()
         self._last_refresh = 0.0
+        self._progress_lock = threading.Lock()
+        self._progress = {"state": "idle", "stage": "ready", "processed": 0, "total": 0}
         with self.connect() as db:
             db.executescript(SCHEMA)
 
-    def connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def connect(self):
         db = sqlite3.connect(self.db_path, timeout=30)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
-        return db
+        try:
+            yield db
+        finally:
+            db.close()
 
     def refresh(self) -> dict[str, int]:
         stats = {"indexed": 0, "unchanged": 0, "failed": 0, "removed": 0}
         discovered: set[str] = set()
         pending: list[tuple[Path, str, str, Extracted, list[str]]] = []
+        candidates = [path for path in sorted(self.root.rglob("*")) if path.is_file() and not path.is_symlink() and not path.name.startswith(".flowfiles") and path.suffix.lower() in SUPPORTED]
+        with self._progress_lock:
+            self._progress = {"state": "indexing", "stage": "scanning", "processed": 0, "total": len(candidates)}
         with self._lock, self.connect() as db:
             existing = {row["relative_path"]: row for row in db.execute("SELECT * FROM files")}
-            for path in sorted(self.root.rglob("*")):
-                if not path.is_file() or path.is_symlink() or path.name.startswith(".flowfiles") or path.suffix.lower() not in SUPPORTED:
-                    continue
+            visual_existing = {row["relative_path"] for row in db.execute("SELECT f.relative_path FROM visuals v JOIN files f ON f.id=v.file_id WHERE v.model_id=?", (self.visual_provider.model_id,))} if self.visual_provider else set()
+            concept_count = db.execute("SELECT COUNT(*) FROM visual_concepts WHERE model_id=?", (self.visual_provider.model_id,)).fetchone()[0] if self.visual_provider else 0
+            for ordinal, path in enumerate(candidates, 1):
                 relative = path.relative_to(self.root).as_posix()
                 discovered.add(relative)
                 content_hash = sha256(path)
                 old = existing.get(relative)
-                if old and old["content_hash"] == content_hash and old["extractor_version"] == EXTRACTOR_VERSION:
+                needs_visual = self.visual_provider is not None and path.suffix.lower() in {".png", ".jpg", ".jpeg"}
+                if old and old["content_hash"] == content_hash and old["extractor_version"] == EXTRACTOR_VERSION and (not needs_visual or relative in visual_existing):
                     stats["unchanged"] += 1
                     continue
                 try:
@@ -222,9 +242,25 @@ class Index:
                             (relative, content_hash, path.stat().st_size, path.stat().st_mtime, "application/octet-stream", "{}", EXTRACTOR_VERSION, "failed", str(exc)[:300]),
                         )
                     stats["failed"] += 1
+                finally:
+                    with self._progress_lock:
+                        self._progress.update(stage="extracting", processed=ordinal)
 
             all_pieces = [piece for _, _, _, _, pieces in pending for piece in pieces]
+            with self._progress_lock:
+                self._progress.update(stage="text embeddings")
             all_vectors = self.provider.encode(all_pieces)
+            visual_pending = [(path, relative) for path, relative, _, _, _ in pending if path.suffix.lower() in {".png", ".jpg", ".jpeg"}]
+            if self.visual_provider and (visual_pending or concept_count == 0):
+                with self._progress_lock:
+                    self._progress.update(stage="visual indexing")
+                visual_vectors = self.visual_provider.encode_images([item[0] for item in visual_pending])
+            else:
+                visual_vectors = []
+            visual_by_relative = {relative: vector for (_, relative), vector in zip(visual_pending, visual_vectors)}
+            if self.visual_provider and self.visual_provider.clip_concepts:
+                with db:
+                    db.executemany("INSERT OR REPLACE INTO visual_concepts(label,vector,model_id) VALUES(?,?,?)", [(label, vector.astype(np.float32).tobytes(), self.visual_provider.model_id) for label, vector in self.visual_provider.clip_concepts.items()])
             cursor = 0
             for path, relative, content_hash, item, pieces in pending:
                 vectors = all_vectors[cursor : cursor + len(pieces)]
@@ -241,12 +277,17 @@ class Index:
                         "INSERT INTO chunks(file_id,ordinal,text,vector,model_id) VALUES(?,?,?,?,?)",
                         [(file_id, n, piece, vector.astype(np.float32).tobytes(), self.provider.model_id) for n, (piece, vector) in enumerate(zip(pieces, vectors))],
                     )
+                    db.execute("DELETE FROM visuals WHERE file_id=?", (file_id,))
+                    if relative in visual_by_relative:
+                        db.execute("INSERT INTO visuals(file_id,vector,model_id) VALUES(?,?,?)", (file_id, visual_by_relative[relative].astype(np.float32).tobytes(), self.visual_provider.model_id))
                 stats["indexed"] += 1
             for relative in set(existing) - discovered:
                 with db:
                     db.execute("DELETE FROM files WHERE relative_path=?", (relative,))
                 stats["removed"] += 1
         self._last_refresh = time.monotonic()
+        with self._progress_lock:
+            self._progress = {"state": "ready", "stage": "ready", "processed": len(candidates), "total": len(candidates)}
         return stats
 
     def ensure_fresh(self, max_age_seconds: float = 10.0) -> tuple[dict[str, int] | None, float]:
@@ -320,13 +361,49 @@ class Index:
                         "mime": row["mime"],
                         "metadata": json.loads(row["metadata_json"]),
                     }
+            if self.visual_provider is not None:
+                bridge_score, ranked_concepts = self.visual_provider.rank_concepts(query)
+                concepts = [label for label, _ in ranked_concepts]
+                concept_vectors = []
+                concept_weights = []
+                for label, weight in ranked_concepts:
+                    concept_row = db.execute("SELECT vector FROM visual_concepts WHERE label=? AND model_id=?", (label, self.visual_provider.model_id)).fetchone()
+                    if concept_row:
+                        concept_vectors.append(np.frombuffer(concept_row["vector"], dtype=np.float32))
+                        concept_weights.append(max(0.01, weight))
+                visual_query = np.average(np.asarray(concept_vectors), axis=0, weights=concept_weights) if concept_vectors else np.empty(0, dtype=np.float32)
+                if visual_query.size:
+                    visual_query = visual_query / max(np.linalg.norm(visual_query), 1e-8)
+                if bridge_score >= 0.30 and visual_query.size:
+                    for row in db.execute("SELECT v.vector,f.* FROM visuals v JOIN files f ON f.id=v.file_id WHERE v.model_id=? AND f.status='ready'", (self.visual_provider.model_id,)):
+                        relative = row["relative_path"]
+                        if folder and not relative.lower().startswith(folder.lower().rstrip("/") + "/"):
+                            continue
+                        if extensions and Path(relative).suffix.lower().lstrip(".") not in extensions:
+                            continue
+                        score = float(np.dot(visual_query, np.frombuffer(row["vector"], dtype=np.float32)))
+                        if score < 0.20:
+                            continue
+                        item = by_file.get(row["id"])
+                        if item:
+                            item["score"] = round(item["score"] + score / 4, 6)
+                            item["visual_score"] = round(score, 4)
+                        else:
+                            by_file[row["id"]] = {"id": relative, "name": Path(relative).name, "folder": Path(relative).parent.as_posix(), "score": round(score / 4, 6), "semantic_score": 0.0, "visual_score": round(score, 4), "snippet": f"Visual match: {', '.join(concepts)}", "mime": row["mime"], "metadata": json.loads(row["metadata_json"])}
             return sorted(by_file.values(), key=lambda item: (-item["score"], item["id"]))[:limit]
 
     def status(self) -> dict:
         with self.connect() as db:
             counts = {row["status"]: row["n"] for row in db.execute("SELECT status,COUNT(*) n FROM files GROUP BY status")}
             chunks_count = db.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
-        return {"total": sum(counts.values()), "indexed": counts.get("ready", 0), "failed": counts.get("failed", 0), "chunks": chunks_count, "model": self.provider.model_id}
+            visuals_count = db.execute("SELECT COUNT(*) FROM visuals").fetchone()[0]
+        with self._progress_lock:
+            progress = dict(self._progress)
+        return {"total": sum(counts.values()), "indexed": counts.get("ready", 0), "failed": counts.get("failed", 0), "chunks": chunks_count, "visuals": visuals_count, "model": self.provider.model_id, "visual_model": self.visual_provider.model_id if self.visual_provider else None, "progress": progress}
+
+    def mark_refresh_error(self) -> None:
+        with self._progress_lock:
+            self._progress.update(state="error", stage="indexing error")
 
     def relocate(self, moves: list[tuple[str, str, str]]) -> None:
         """Update paths after verified renames without extracting or embedding unchanged bytes."""

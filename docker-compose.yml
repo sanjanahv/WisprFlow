@@ -8,6 +8,8 @@ services:
       FLOWFILES_DATA: /data
       FLOWFILES_STT_PROVIDER: ${FLOWFILES_STT_PROVIDER:-auto}
       SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      SARVAM_STT_MODE: ${SARVAM_STT_MODE:-codemix}
+      SARVAM_TIMEOUT_SECONDS: ${SARVAM_TIMEOUT_SECONDS:-8}
     volumes:
       - flowfiles-data:/data
     restart: unless-stopped

@@ -31,6 +31,7 @@ class TestEmbeddings:
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "BASE", tmp_path.resolve())
     monkeypatch.setattr(main, "PROVIDER_FACTORY", TestEmbeddings)
+    monkeypatch.setattr(main, "VISUAL_PROVIDER_FACTORY", lambda: None)
     main.SESSIONS.clear()
     with TestClient(main.app) as value:
         yield value
@@ -165,3 +166,18 @@ def test_kannada_typed_query_uses_multilingual_intent_aliases(client):
     result = client.post("/api/commands", json={"text": "ಇಂಟರ್ನ್‌ಶಿಪ್ ರೆಸ್ಯೂಮ್ ಮತ್ತು ಸಂದರ್ಶನ ದಾಖಲೆಗಳನ್ನು ಹುಡುಕು"}).json()
     assert result["type"] == "results"
     assert any(item["folder"] == "Internship" for item in result["results"])
+
+
+def test_search_uses_committed_index_while_refresh_is_warming(tmp_path):
+    class ExistingIndex:
+        def ensure_fresh(self):
+            raise AssertionError("foreground search must not wait for background indexing")
+
+        def search(self, query, **kwargs):
+            return [{"id": "Photos/p_7f21.png", "name": "p_7f21.png", "folder": "Photos"}]
+
+    state = main.SessionState(tmp_path, ExistingIndex(), index_warmup_state="warming")
+    timing = {}
+    results = main.search(state, "red bicycle", timing=timing)
+    assert results[0]["name"] == "p_7f21.png"
+    assert timing["index_refresh_seconds"] == 0.0

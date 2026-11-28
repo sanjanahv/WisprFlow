@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -12,7 +13,7 @@ def _set_mtime(path: Path, iso_date: str) -> None:
 
 def generate_fixture_corpus(root: Path) -> None:
     """Create deterministic, synthetic, correctly formatted demo documents."""
-    marker = root / ".fixture-version-3"
+    marker = root / ".fixture-version-4"
     if marker.exists():
         return
 
@@ -125,6 +126,13 @@ def generate_fixture_corpus(root: Path) -> None:
         draw.line((370, 320, 520, 320), fill="#202020", width=14)
         image.save(photo, quality=90)
 
+    assets = Path(__file__).parent / "fixture_assets"
+    for opaque_name in ("p_7f21.png", "p_a913.png", "p_c204.png"):
+        target = root / "Photos" / opaque_name
+        if not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(assets / opaque_name, target)
+
     _set_mtime(root / "Screenshots/img_4832.png", "2026-10-19T10:00:00")
     _set_mtime(root / "Screenshots/img_9127.png", "2026-11-02T10:00:00")
-    marker.write_text("synthetic fixture corpus v3", encoding="utf-8")
+    marker.write_text("synthetic fixture corpus v4", encoding="utf-8")

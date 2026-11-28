@@ -48,7 +48,7 @@ with TestClient(app) as client:
             readiness = client.get("/api/capabilities").json()
             if readiness["local_model_state"] in {"ready", "error"} and readiness["index_model_state"] in {"ready", "error"}:
                 break
-            if time.perf_counter() - warm_started > 60:
+            if time.perf_counter() - warm_started > 120:
                 raise TimeoutError("warm-up did not complete")
             time.sleep(0.2)
         readiness["observed_warmup_seconds"] = round(time.perf_counter() - warm_started, 3)

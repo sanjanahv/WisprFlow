@@ -67,7 +67,8 @@ class SarvamSaaras:
         parts += [f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{path.name}"\r\nContent-Type: {mime}\r\n\r\n'.encode() + path.read_bytes() + b"\r\n", f"--{boundary}--\r\n".encode()]
         request = urllib.request.Request(self.endpoint, data=b"".join(parts), method="POST", headers={"api-subscription-key": self.api_key, "Content-Type": f"multipart/form-data; boundary={boundary}", "Accept": "application/json"})
         try:
-            with urllib.request.urlopen(request, timeout=35) as response:
+            timeout = min(30.0, max(3.0, float(os.getenv("SARVAM_TIMEOUT_SECONDS", "8"))))
+            with urllib.request.urlopen(request, timeout=timeout) as response:
                 payload = json.loads(response.read())
         except urllib.error.HTTPError as exc:
             raise TranscriptionError(f"Sarvam STT returned HTTP {exc.code}") from exc

@@ -25,6 +25,8 @@ from app.indexing import Index, MultilingualMiniLM, sha256 as indexed_hash
 from app.fixtures import generate_fixture_corpus
 from app.intent import parse_intent
 from app.voice import SPEECH, TranscriptionError
+from app.runtime import VOICE_ACTIVE
+from app.vision import VisualCLIP
 
 BASE = Path(os.getenv("FLOWFILES_DATA", Path(__file__).parents[1] / "data")).resolve()
 STATIC = Path(__file__).parent / "static"
@@ -68,6 +70,8 @@ SESSIONS: dict[str, SessionState] = {}
 GLOBAL_LOCK = threading.Lock()
 SHARED_EMBEDDINGS = MultilingualMiniLM()
 PROVIDER_FACTORY = lambda: SHARED_EMBEDDINGS
+SHARED_VISION = VisualCLIP(SHARED_EMBEDDINGS)
+VISUAL_PROVIDER_FACTORY = lambda: SHARED_VISION
 
 
 FIXTURES = {
@@ -107,7 +111,7 @@ def state_for(sid: str) -> SessionState:
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_text(content, encoding="utf-8")
             generate_fixture_corpus(root)
-            index = Index(root, PROVIDER_FACTORY())
+            index = Index(root, PROVIDER_FACTORY(), VISUAL_PROVIDER_FACTORY())
             restored_operations = {}
             for journal in index.applied_journals():
                 moves = [(item["source"], item["target"], item["hash"]) for item in journal["items"] if item.get("status") == "applied"]
@@ -127,6 +131,7 @@ def start_index_warmup(state: SessionState) -> None:
             state.index_warmup_state = "ready"
         except Exception:
             state.index_warmup_state = "error"
+            state.index.mark_refresh_error()
         finally:
             state.index_warmup_seconds = round(time.perf_counter() - started, 3)
     threading.Thread(target=warm, name="flowfiles-index-warmup", daemon=True).start()
@@ -162,7 +167,10 @@ def tokens(text: str) -> list[str]:
 
 def search(state: SessionState, query: str, exclude: list[str] | None = None, folder: str | None = None, extensions: set[str] | None = None, limit: int = 20, timing: dict | None = None) -> list[dict]:
     if state.index is not None:
-        _, refresh_seconds = state.index.ensure_fresh()
+        if state.index_warmup_state == "warming":
+            refresh_seconds = 0.0
+        else:
+            _, refresh_seconds = state.index.ensure_fresh()
         retrieval_started = time.perf_counter()
         results = state.index.search(query, exclusions=exclude, folder=folder, extensions=extensions, limit=limit)
         if timing is not None:
@@ -247,9 +255,11 @@ def capabilities(request: Request):
         "embedding_model": MultilingualMiniLM.model_id,
         "formats": ["pdf", "docx", "txt", "png", "jpg"],
         "ocr": "RapidOCR",
+        "visual_retrieval": SHARED_VISION.model_id,
         **SPEECH.capabilities(start_warmup=True),
         "index_model_state": state.index_warmup_state,
         "index_warmup_seconds": state.index_warmup_seconds,
+        "index_progress": state.index.status()["progress"],
     }
 
 
@@ -351,7 +361,7 @@ def commands(body: CommandIn, request: Request):
             return False
         if "transformer" in topic_terms and any(term in evidence for term in ("electrical transformer", "voltage", "substation", "coil")):
             return False
-        return result["score"] >= 0.01 and result.get("semantic_score", 0) >= 0.24
+        return result["score"] >= 0.01 and (result.get("semantic_score", 0) >= 0.24 or result.get("visual_score", 0) >= 0.20)
     strong = [r for r in results if safe_mutation_match(r)]
     if not strong:
         return {"type": "error", "message": "No reliable files matched, so nothing was moved."}
@@ -439,7 +449,11 @@ async def transcribe(audio: UploadFile, request: Request):
             temp_path = Path(temp.name)
         disk_seconds = time.perf_counter() - disk_started
         consent = request.headers.get("x-voice-cloud-consent", "").lower() == "true"
-        result = SPEECH.transcribe(temp_path, allow_cloud=consent)
+        VOICE_ACTIVE.set()
+        try:
+            result = SPEECH.transcribe(temp_path, allow_cloud=consent)
+        finally:
+            VOICE_ACTIVE.clear()
     except TranscriptionError as exc:
         raise HTTPException(503, str(exc)) from exc
     finally:

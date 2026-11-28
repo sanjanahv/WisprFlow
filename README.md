@@ -1,6 +1,6 @@
 # FlowFiles
 
-FlowFiles is an independent, voice-first file organizer inspired by low-friction dictation interfaces. It searches the *contents* of managed sample files, proposes exact file operations, asks once for confirmation, and supports conflict-safe undo.
+FlowFiles is an independent, voice-first file organizer inspired by low-friction dictation interfaces. It searches document contents, screenshot OCR, metadata, and genuine photograph embeddings, proposes exact file operations, asks once for confirmation, and supports conflict-safe undo.
 
 ## Run locally
 
@@ -32,6 +32,8 @@ Then open <http://localhost:3000> and check `GET /api/health`.
 
 Search uses SQLite FTS5 plus genuine multilingual MiniLM embeddings over extracted PDF, DOCX, TXT, and screenshot OCR content—not filenames or canned answers. The browser records real microphone audio. Local transcription uses `faster-whisper` when installed and a model is configured; otherwise the UI clearly reports voice as unavailable and keeps typed input usable.
 
+Photographs use local CLIP image embeddings persisted in SQLite. English, Hindi, and Kannada visual queries are bridged through multilingual MiniLM to persisted CLIP concept vectors. The bundled opaque-name fixture photographs have build-time vectors keyed by SHA-256; newly added images are embedded by an isolated local worker so the heavy vision tower does not remain in the voice process.
+
 ## Safety and privacy
 
 All paths come from server-owned file IDs inside a per-session managed workspace. Mutations use an expiring exact plan, reject traversal/collisions, verify file hashes before execution, journal changes, and never overwrite. Undo also verifies the moved file is unchanged. There is no delete or arbitrary-command endpoint.
@@ -42,4 +44,26 @@ All paths come from server-owned file IDs inside a per-session managed workspace
 pytest -q
 ```
 
-Known limitations: the photo path has metadata/OCR but no visual object encoder, Kannada retrieval needs improvement, and local Whisper remains the next phase. Docker and live microphone checks must be performed on a host that provides them. FlowFiles is not an official Wispr product or integration.
+Known limitations: uncached CLIP indexing is CPU-heavy on the measured Windows host, so it runs in a lower-priority isolated worker while already indexed files remain searchable. Kannada typed intent and visual retrieval are covered, but human-recorded Kannada speech and live Sarvam accuracy still require consented recordings and an API key. Docker and live physical-microphone checks must be performed on hosts that provide them. FlowFiles is not an official Wispr product or integration.
+
+## Interface
+
+The floating voice bar is the primary control and exposes real listening, transcription, processing, confirmation, completion, cancellation, and error states. Results include numbered matches, safe previews, image thumbnails, a single exact mutation approval, and conflict-safe undo. The public demo is always labeled as synthetic; personal folders are never silently mounted or scanned.
+
+![FlowFiles desktop search results](docs/screenshots/desktop-results.png)
+
+## Architecture
+
+The browser sends microphone audio to the same-origin FastAPI backend. Speech is transcribed by consent-gated Sarvam Saaras v4 or key-free Faster Whisper, then a deterministic multilingual intent layer produces a bounded command. Retrieval fuses SQLite FTS5, multilingual MiniLM embeddings, OCR, metadata and persisted CLIP image vectors. Mutations produce an immutable plan, verify hashes, move without overwrite, journal every item and support conflict-safe undo.
+
+Heavy uncached visual inference runs in a short-lived, lower-priority worker. The UI reports indexing progress, and searches continue against already-committed SQLite rows so visual indexing does not hold the voice request path.
+
+## Verified release evidence
+
+- 27 automated tests passed with zero failures.
+- Browser microphone, retrieval, preview, one-confirmation move and undo passed in Playwright Chromium.
+- Layouts passed at 1440x900, 1280x720 and 390x844.
+- Labeled photograph retrieval reached 5/5 success@5 across English, Hindi and Kannada queries; median indexed query latency was 0.1996 seconds.
+- The final browser voice workflow took 12.363 seconds including a four-second recording under concurrent local model load. Earlier clean warm runs measured 1.72-2.27 seconds; sub-three-second latency is not claimed as consistent.
+
+See [the full test report](docs/TEST_REPORT.md), [three-minute demo script](docs/DEMO_SCRIPT.md), [submission checklist](docs/SUBMISSION_CHECKLIST.md), and [pitch PDF](output/pdf/FlowFiles_Pitch.pdf).

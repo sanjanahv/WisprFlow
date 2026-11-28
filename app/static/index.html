@@ -1,13 +1,41 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FlowFiles</title><link rel="stylesheet" href="/assets/style.css"><link rel="stylesheet" href="/assets/voice.css"></head>
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f4f3ee"><title>FlowFiles — voice-first file workspace</title>
+  <link rel="stylesheet" href="/assets/style.css"><link rel="stylesheet" href="/assets/voice.css">
+</head>
 <body>
-  <header><div class="brand"><span>F</span> FlowFiles</div><div class="status"><i></i> Demo workspace · <b id="capability">checking…</b></div></header>
+  <header>
+    <a class="brand" href="/" aria-label="FlowFiles home"><span aria-hidden="true">F</span>FlowFiles</a>
+    <div class="header-status"><span class="mode">Synthetic demo</span><span id="capability" class="capability"><i></i>Starting locally…</span></div>
+  </header>
   <main>
-    <section class="intro"><p class="eyebrow">VOICE-FIRST FILE WORKSPACE</p><h1>Say what you need.<br><em>Your files follow.</em></h1><p>Search inside cluttered files, organize exact matches, and undo safely.</p></section>
-    <section class="workspace" aria-labelledby="workspace-title"><div class="section-head"><div><p class="eyebrow">MANAGED SAMPLE FILES</p><h2 id="workspace-title">Your workspace</h2></div><span id="count"></span></div><div id="files" class="files"></div></section>
-    <section id="output" class="output" aria-live="polite"></section>
+    <section class="intro" aria-labelledby="page-title">
+      <p class="eyebrow">VOICE-FIRST FILE WORKSPACE</p>
+      <h1 id="page-title">Ask once.<br><em>Files, handled.</em></h1>
+      <p>Press the mic and say what you need. Searches run immediately; file changes get one clear approval.</p>
+      <div class="privacy-note"><span aria-hidden="true">◇</span><div><strong>Safe sample workspace</strong><small>Only synthetic demo files are available. Personal folders are not connected.</small></div></div>
+    </section>
+    <section class="workspace" aria-labelledby="workspace-title">
+      <div class="section-head"><div><p class="eyebrow">SYNTHETIC DEMO FILES</p><h2 id="workspace-title">Workspace</h2></div><span id="count">Loading…</span></div>
+      <div id="index-progress" class="index-progress" hidden><span></span><p>Indexing <b id="index-stage">files</b> · <i id="index-count">0 / 0</i>. Indexed files remain searchable.</p></div>
+      <div id="files" class="files" aria-busy="true"></div>
+    </section>
+    <section id="output" class="output" aria-live="polite" aria-atomic="false"></section>
   </main>
-  <form id="command" class="voicebar"><button type="button" id="mic" aria-label="Start voice recording">●</button><div class="command-content"><label for="text">Ask FlowFiles <span id="timer"></span></label><canvas id="waveform" width="420" height="30" aria-hidden="true"></canvas><input id="text" autocomplete="off" placeholder="Find my notes about attention mechanisms…"><small id="state">Type a command or press Ctrl+Shift+Space</small></div><button type="button" id="cancel-recording" aria-label="Cancel recording">×</button><button type="submit" class="send" aria-label="Send command">↑</button></form>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <form id="command" class="voicebar" data-state="idle" aria-label="Voice command" aria-busy="false">
+    <button type="button" id="mic" aria-label="Start voice recording" aria-pressed="false"><span></span></button>
+    <div class="command-content">
+      <label for="text"><span id="state-label">Ready</span><time id="timer"></time></label>
+      <canvas id="waveform" width="520" height="32" aria-hidden="true"></canvas>
+      <input id="text" autocomplete="off" maxlength="500" placeholder="Find my notes about attention mechanisms…" aria-describedby="state">
+      <small id="state">Press the mic or Ctrl + Shift + Space</small>
+    </div>
+    <button type="button" id="cancel-recording" aria-label="Cancel recording">×</button>
+    <button type="submit" class="send" aria-label="Run command">↑</button>
+  </form>
+  <dialog id="preview"><button id="close-preview" aria-label="Close preview">×</button><div id="preview-content"></div></dialog>
   <script src="/assets/app.js" defer></script>
 </body></html>
