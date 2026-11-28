@@ -103,36 +103,41 @@ def is_personal_mode() -> bool:
 
 
 def get_authorized_local_roots() -> list[Path]:
-    """Returns safe, user-authorized standard personal roots on Windows/Host."""
-    user_home = Path.home()
-    candidates = [
-        user_home / "Downloads",
-        user_home / "Documents",
-        user_home / "Desktop",
-        user_home / "Pictures",
-    ]
-    custom_root = os.getenv("FLOWFILES_LOCAL_ROOT")
-    if custom_root:
-        custom_path = Path(custom_root).expanduser().resolve()
-        if custom_path.is_dir() and custom_path not in candidates:
-            candidates.insert(0, custom_path)
-    return [p.resolve() for p in candidates if p.is_dir()]
+    """Returns strictly user-authorized folders. Never scans or exposes default user directories automatically."""
+    custom_roots_str = os.getenv("FLOWFILES_LOCAL_ROOTS") or os.getenv("FLOWFILES_LOCAL_ROOT")
+    if not custom_roots_str:
+        return []
+    authorized = []
+    for entry in custom_roots_str.split(os.pathsep):
+        entry = entry.strip()
+        if entry:
+            p = Path(entry).expanduser().resolve()
+            if p.is_dir() and not p.is_symlink():
+                authorized.append(p)
+    return authorized
 
 
 def state_for(sid: str) -> SessionState:
     with GLOBAL_LOCK:
         if sid not in SESSIONS:
             if is_personal_mode():
-                # Loopback desktop personal workspace: use designated user data directory
+                # Independent personal workspace directory
                 personal_root = (BASE / "personal_workspace").resolve()
                 personal_root.mkdir(parents=True, exist_ok=True)
-                # Ensure junction/symlink-safe structure for authorized roots
-                for auth_root in get_authorized_local_roots():
+                # Populate only explicitly authorized directories
+                auth_roots = get_authorized_local_roots()
+                for auth_root in auth_roots:
+                    # Represent authorized folder under personal_root securely
                     link_target = personal_root / auth_root.name
                     if not link_target.exists():
-                        # Link or sync directory representation without raw junction escape
                         try:
+                            # Replicate folder structure without raw symlink/junction escape
                             link_target.mkdir(parents=True, exist_ok=True)
+                            for child in auth_root.glob("*"):
+                                if child.is_file() and not child.is_symlink():
+                                    target_file = link_target / child.name
+                                    if not target_file.exists():
+                                        shutil.copy2(child, target_file)
                         except OSError:
                             pass
                 index = Index(personal_root, PROVIDER_FACTORY(), VISUAL_PROVIDER_FACTORY())
@@ -268,6 +273,18 @@ app = FastAPI(title="FlowFiles", version="0.1.0")
 
 @app.middleware("http")
 async def session_middleware(request: Request, call_next):
+    # Enforce loopback check for personal mode
+    if is_personal_mode():
+        client_host = request.client.host if request.client else "unknown"
+        if client_host not in {"127.0.0.1", "::1", "localhost", "testclient"}:
+            return Response("Access forbidden: personal mode requires loopback", status_code=403)
+        expected_token = os.getenv("FLOWFILES_LOCAL_TOKEN")
+        if expected_token:
+            auth_header = request.headers.get("x-flowfiles-auth") or request.query_params.get("token")
+            auth_cookie = request.cookies.get("flowfiles_token")
+            if auth_header != expected_token and auth_cookie != expected_token:
+                return Response("Unauthorized: invalid local authentication token", status_code=401)
+
     sid = safe_session(request.cookies.get("flowfiles_session"))
     request.state.sid = sid
     state_for(sid)
