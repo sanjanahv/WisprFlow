@@ -1,0 +1,12 @@
+.voicebar{min-height:78px;height:auto;grid-template-columns:52px 1fr 44px 46px;gap:8px}
+.voicebar .command-content{min-width:0}
+.voicebar label span{float:right;font-variant-numeric:tabular-nums}
+.voicebar canvas{display:none;width:100%;height:30px}
+.voicebar.recording canvas{display:block}
+.voicebar.recording input{display:none}
+#cancel-recording{visibility:hidden;background:#354139;color:white;font-size:22px}
+.voicebar.recording #cancel-recording{visibility:visible}
+.voicebar.processing{opacity:.82}
+.voicebar:focus-within{outline:3px solid #7da98f;outline-offset:3px}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
+@media(max-width:600px){.voicebar{bottom:max(14px,env(safe-area-inset-bottom));grid-template-columns:48px 1fr 40px 42px}}

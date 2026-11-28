@@ -1,0 +1,15 @@
+services:
+  app:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      FLOWFILES_MODE: demo
+      FLOWFILES_DATA: /data
+      FLOWFILES_STT_PROVIDER: ${FLOWFILES_STT_PROVIDER:-auto}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+    volumes:
+      - flowfiles-data:/data
+    restart: unless-stopped
+volumes:
+  flowfiles-data:

@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FlowFiles</title><link rel="stylesheet" href="/assets/style.css"><link rel="stylesheet" href="/assets/voice.css"></head>
+<body>
+  <header><div class="brand"><span>F</span> FlowFiles</div><div class="status"><i></i> Demo workspace · <b id="capability">checking…</b></div></header>
+  <main>
+    <section class="intro"><p class="eyebrow">VOICE-FIRST FILE WORKSPACE</p><h1>Say what you need.<br><em>Your files follow.</em></h1><p>Search inside cluttered files, organize exact matches, and undo safely.</p></section>
+    <section class="workspace" aria-labelledby="workspace-title"><div class="section-head"><div><p class="eyebrow">MANAGED SAMPLE FILES</p><h2 id="workspace-title">Your workspace</h2></div><span id="count"></span></div><div id="files" class="files"></div></section>
+    <section id="output" class="output" aria-live="polite"></section>
+  </main>
+  <form id="command" class="voicebar"><button type="button" id="mic" aria-label="Start voice recording">●</button><div class="command-content"><label for="text">Ask FlowFiles <span id="timer"></span></label><canvas id="waveform" width="420" height="30" aria-hidden="true"></canvas><input id="text" autocomplete="off" placeholder="Find my notes about attention mechanisms…"><small id="state">Type a command or press Ctrl+Shift+Space</small></div><button type="button" id="cancel-recording" aria-label="Cancel recording">×</button><button type="submit" class="send" aria-label="Send command">↑</button></form>
+  <script src="/assets/app.js" defer></script>
+</body></html>

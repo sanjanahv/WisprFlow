@@ -1,0 +1,35 @@
+.local-build/
+__pycache__/
+.pytest_cache/
+*.pyc
+data/
+.env
+.venv/
+
+# Private engineering instructions
+FlowFiles_Codex_Kit/
+FlowFiles_Codex_Prompt_Kit.zip
+
+# Secrets
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Dependencies and caches
+node_modules/
+.cache/
+models/
+*.safetensors
+*.onnx
+*.pt
+
+# Runtime artifacts
+*.sqlite
+*.sqlite3
+*.db
+*.log
+recordings/
+benchmark_outputs/
+playwright-report/
+test-results/

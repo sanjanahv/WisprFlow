@@ -1,0 +1,8 @@
+.git
+.local-build
+__pycache__
+.pytest_cache
+.venv
+data
+.env*
+tests
