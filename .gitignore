@@ -3,6 +3,8 @@ __pycache__/
 .pytest_cache/
 *.pyc
 data/
+!android/app/src/main/java/ai/flowfiles/android/data/
+!android/app/src/main/java/ai/flowfiles/android/data/*.kt
 .env
 .venv/
 
@@ -34,3 +36,7 @@ benchmark_outputs/
 playwright-report/
 test-results/
 tmp/
+android/.tooling/
+android/.gradle/
+android/local.properties
+android/**/build/

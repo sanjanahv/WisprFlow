@@ -33,6 +33,20 @@ docker compose up --build -d
 
 Then open <http://localhost:3000> and check `GET /api/health`.
 
+## Android prototype
+
+The repository also contains a native Android prototype under `android/`. It uses MediaStore and the Storage Access Framework, keeps its searchable index in on-device SQLite, and exposes a permission-controlled floating voice capsule that can retrieve and open indexed content across applications.
+
+Build it with a local Android SDK and Gradle 9.6:
+
+```bash
+gradle -p android testDebugUnitTest assembleDebug
+```
+
+Basic indexing uses ML Kit image labels, local OCR and document extraction. Optional advanced photograph intelligence uses the official Apache-2.0 EmbeddingGemma LiteRT model only after an explicit 388 MB download prompt and SHA-256 verification. Embeddings are persisted incrementally while the phone is charging and idle; users can pause or disable advanced indexing. The model and personal media are never committed to this repository.
+
+The Android APK currently uses Android's key-free speech recognizer. Sarvam STT/TTS remains available in the web implementation but is not yet integrated into Android. Native-script query normalization is tested, while real human Hindi/Kannada voice accuracy still requires physical-device validation.
+
 ## Try it
 
 - “Find my notes about attention mechanisms.”
