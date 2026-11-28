@@ -1,3 +1,13 @@
+---
+title: FlowFiles
+emoji: 🎙️
+colorFrom: indigo
+colorTo: blue
+sdk: docker
+app_port: 3000
+pinned: false
+---
+
 # FlowFiles
 
 FlowFiles is an independent, voice-first file organizer inspired by low-friction dictation interfaces. It searches document contents, screenshot OCR, metadata, and genuine photograph embeddings, proposes exact file operations, asks once for confirmation, and supports conflict-safe undo.

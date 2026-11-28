@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: flowfiles
+    runtime: docker
+    # Recommended: Standard plan (2 GB RAM) to run MiniLM + Whisper-base + CLIP models.
+    # Free plan (512 MB) is insufficient for the full model stack.
+    dockerfilePath: ./Dockerfile
+    envVars:
+      - key: PORT
+        value: 10000
+      - key: FLOWFILES_MODE
+        value: demo
+      - key: FLOWFILES_DATA
+        value: /data
+      - key: FLOWFILES_STT_PROVIDER
+        value: auto
+      - key: SARVAM_API_KEY
+        value: ""
+    disk:
+      name: flowfiles-data
+      mountPath: /data
+      sizeGB: 1
+    healthCheckPath: /api/health
