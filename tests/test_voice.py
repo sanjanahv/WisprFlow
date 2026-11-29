@@ -18,6 +18,11 @@ class FakeResponse:
         return json.dumps({"transcript": "ಕನ್ನಡ ಟಿಪ್ಪಣಿಗಳನ್ನು ಹುಡುಕಿ", "language_code": "kn-IN", "language_probability": 0.98, "request_id": "test-request"}).encode()
 
 
+class FakeTTSResponse(FakeResponse):
+    def read(self):
+        return json.dumps({"audios": ["UklGRg=="], "request_id": "tts-test"}).encode()
+
+
 def test_sarvam_saaras_v4_multipart_contract(tmp_path: Path, monkeypatch):
     audio = tmp_path / "speech.webm"
     audio.write_bytes(b"real-audio-container-bytes")
@@ -70,3 +75,25 @@ def test_local_mode_never_calls_sarvam(monkeypatch, tmp_path: Path):
     monkeypatch.setattr(voice.WHISPER, "transcribe", lambda path, language_code="unknown": {"text": "find notes", "provider": "faster-whisper"})
     monkeypatch.setattr(voice.SARVAM, "transcribe", lambda *args, **kwargs: pytest.fail("cloud was contacted"))
     assert voice.SPEECH.transcribe(tmp_path / "local.wav", allow_cloud=True)["provider"] == "faster-whisper"
+
+
+def test_sarvam_bulbul_v4_contract(monkeypatch):
+    monkeypatch.setenv("SARVAM_API_KEY", "not-a-real-key")
+    captured = {}
+
+    def fake_urlopen(request, timeout):
+        captured["request"], captured["timeout"] = request, timeout
+        return FakeTTSResponse()
+
+    monkeypatch.setattr(voice.urllib.request, "urlopen", fake_urlopen)
+    result = voice.SarvamBulbulTTS().synthesize("FlowFiles ready", "en-IN")
+    payload = json.loads(captured["request"].data)
+    assert payload["text"] == "FlowFiles ready"
+    assert payload["language_code"] == "en-IN"
+    assert payload["model"] == "bulbul:v4-flash"
+    assert payload["speaker"] == "simran_en_customer"
+    assert payload["output_audio_codec"] == "wav"
+    assert "inputs" not in payload
+    assert "target_language_code" not in payload
+    assert result["provider"] == "sarvam"
+    assert result["audio_base64"] == "UklGRg=="

@@ -80,7 +80,7 @@ class SarvamSaaras:
 
 class SarvamBulbulTTS:
     """Natural multilingual TTS with Sarvam Bulbul v4 Flash, fallback to client synthesis."""
-    name, model = "sarvam", "bulbul:v1"
+    name, model = "sarvam", "bulbul:v4-flash"
     endpoint = os.getenv("SARVAM_TTS_URL", "https://api.sarvam.ai/text-to-speech")
 
     @property
@@ -94,14 +94,15 @@ class SarvamBulbulTTS:
         if not self.api_key:
             return {"audio_base64": None, "provider": "client", "error": "SARVAM_API_KEY not configured"}
         payload = {
-            "inputs": [text[:500]],
-            "target_language_code": language_code,
-            "speaker": "meera",
+            "text": text[:500],
+            "language_code": language_code,
+            "speaker": "simran_en_customer",
             "pitch": 0,
             "pace": 1.05,
             "loudness": 1.2,
             "speech_sample_rate": 22050,
             "enable_preprocessing": True,
+            "output_audio_codec": "wav",
             "model": self.model
         }
         data = json.dumps(payload).encode("utf-8")
