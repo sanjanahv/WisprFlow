@@ -8,17 +8,17 @@
 <body>
   <header>
     <a class="brand" href="/" aria-label="FlowFiles home"><span aria-hidden="true">F</span>FlowFiles</a>
-    <div class="header-status"><span class="mode">Synthetic demo</span><span id="capability" class="capability"><i></i>Starting locally…</span></div>
+    <div class="header-status"><span class="mode" id="runtime-mode">Loading workspace</span><span id="capability" class="capability"><i></i>Starting locally…</span></div>
   </header>
   <main>
     <section class="intro" aria-labelledby="page-title">
       <p class="eyebrow">VOICE-FIRST FILE WORKSPACE</p>
       <h1 id="page-title">Ask once.<br><em>Files, handled.</em></h1>
       <p>Press the mic and say what you need. Searches run immediately; file changes get one clear approval.</p>
-      <div class="privacy-note"><span aria-hidden="true">◇</span><div><strong>Safe sample workspace</strong><small>Only synthetic demo files are available. Personal folders are not connected.</small></div></div>
+      <div class="privacy-note"><span aria-hidden="true">◇</span><div><strong id="privacy-title">Workspace status</strong><small id="privacy-detail">Loading authorized workspace details…</small></div></div>
     </section>
     <section class="workspace" aria-labelledby="workspace-title">
-      <div class="section-head"><div><p class="eyebrow">SYNTHETIC DEMO FILES</p><h2 id="workspace-title">Workspace</h2></div><span id="count">Loading…</span></div>
+      <div class="section-head"><div><p class="eyebrow" id="workspace-eyebrow">WORKSPACE FILES</p><h2 id="workspace-title">Workspace</h2></div><span id="count">Loading…</span></div>
       <div id="index-progress" class="index-progress" hidden><span></span><p>Indexing <b id="index-stage">files</b> · <i id="index-count">0 / 0</i>. Indexed files remain searchable.</p></div>
       <div id="files" class="files" aria-busy="true"></div>
     </section>

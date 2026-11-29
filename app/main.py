@@ -318,7 +318,14 @@ def health():
 def capabilities(request: Request):
     state = state_for(request.state.sid)
     start_index_warmup(state)
+    personal = is_personal_mode()
+    authorized_roots = get_authorized_local_roots() if personal else []
     return {
+        "runtime_mode": "personal" if personal else "demo",
+        "workspace_label": "Personal workspace" if personal else "Synthetic demo workspace",
+        "privacy_label": "Only your authorized folder is connected" if personal else "Safe sample workspace; no personal folders connected",
+        "authorized_folder": authorized_roots[0].name if len(authorized_roots) == 1 else (f"{len(authorized_roots)} authorized folders" if authorized_roots else None),
+        "authorized_folder_count": len(authorized_roots),
         "search": "fts5-multilingual-minilm-hybrid",
         "embedding_model": MultilingualMiniLM.model_id,
         "formats": ["pdf", "docx", "txt", "png", "jpg"],

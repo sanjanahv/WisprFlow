@@ -61,7 +61,8 @@ function thumbnail(file, className = "result-thumb") {
 
 async function refresh() {
   const data = await json("/api/files");
-  $("#count").textContent = `${data.files.length} sample files`;
+  const personal = capabilities?.runtime_mode === "personal";
+  $("#count").textContent = `${data.files.length} ${personal ? "authorized files" : "sample files"}`;
   files.setAttribute("aria-busy", "false");
   files.innerHTML = data.files.map((file) => `<article class="file"><button type="button" data-preview="${escapeHtml(file.id)}" data-name="${escapeHtml(file.name)}">${isImage(file.name) ? `<div class="file-preview"><img src="/api/files/${encodeURI(file.id)}/content" alt="" loading="lazy"></div>` : `<div class="file-preview" aria-hidden="true">${icon(file.name)}</div>`}<div class="file-body"><strong>${escapeHtml(file.name)}</strong><small>${escapeHtml(file.folder)} · ${Math.max(1, Math.round(file.size / 1024))} KB</small></div></button></article>`).join("");
   bindPreviews();
@@ -309,6 +310,12 @@ document.addEventListener("keydown", (event) => {
 async function updateCapabilities() {
   try {
     capabilities = await json("/api/capabilities");
+    const personal = capabilities.runtime_mode === "personal";
+    $("#runtime-mode").textContent = capabilities.workspace_label;
+    $("#privacy-title").textContent = personal ? "Private local workspace" : "Safe sample workspace";
+    $("#privacy-detail").textContent = capabilities.privacy_label + (capabilities.authorized_folder ? ` · ${capabilities.authorized_folder}` : "");
+    $("#workspace-eyebrow").textContent = personal ? "AUTHORIZED FOLDER FILES" : "SYNTHETIC DEMO FILES";
+    $("#count").textContent = `${personal ? "Authorized" : "Sample"} files`;
     const capability = $("#capability");
     const progressData = capabilities.index_progress || {};
     const ready = capabilities.voice_ready && capabilities.index_model_state === "ready";
