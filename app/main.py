@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import Cookie, FastAPI, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -273,19 +273,27 @@ app = FastAPI(title="FlowFiles", version="0.1.0")
 
 @app.middleware("http")
 async def session_middleware(request: Request, call_next):
+    expected_token = None
+    supplied_query_token = None
+    sid = safe_session(request.cookies.get("flowfiles_session"))
     # Enforce loopback check for personal mode
     if is_personal_mode():
         client_host = request.client.host if request.client else "unknown"
         if client_host not in {"127.0.0.1", "::1", "localhost", "testclient"}:
             return Response("Access forbidden: personal mode requires loopback", status_code=403)
         expected_token = os.getenv("FLOWFILES_LOCAL_TOKEN")
+        supplied_query_token = request.query_params.get("token")
         if expected_token:
-            auth_header = request.headers.get("x-flowfiles-auth") or request.query_params.get("token")
+            auth_header = request.headers.get("x-flowfiles-auth") or supplied_query_token
             auth_cookie = request.cookies.get("flowfiles_token")
             if auth_header != expected_token and auth_cookie != expected_token:
                 return Response("Unauthorized: invalid local authentication token", status_code=401)
+            if supplied_query_token == expected_token and auth_cookie != expected_token and request.method == "GET" and request.url.path == "/":
+                response = RedirectResponse(url="/", status_code=303)
+                response.set_cookie("flowfiles_token", expected_token, httponly=True, samesite="strict", secure=False, path="/")
+                response.set_cookie("flowfiles_session", sid, httponly=True, samesite="strict", secure=False, path="/")
+                return response
 
-    sid = safe_session(request.cookies.get("flowfiles_session"))
     request.state.sid = sid
     state_for(sid)
     if request.method not in {"GET", "HEAD", "OPTIONS"}:
@@ -294,6 +302,8 @@ async def session_middleware(request: Request, call_next):
             return Response("Origin rejected", status_code=403)
     response: Response = await call_next(request)
     response.set_cookie("flowfiles_session", sid, httponly=True, samesite="strict", secure=request.url.scheme == "https")
+    if expected_token and supplied_query_token == expected_token:
+        response.set_cookie("flowfiles_token", expected_token, httponly=True, samesite="strict", secure=False, path="/")
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self'; script-src 'self'; media-src 'self' blob:"
     return response
