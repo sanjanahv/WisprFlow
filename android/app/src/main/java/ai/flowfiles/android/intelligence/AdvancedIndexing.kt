@@ -19,7 +19,7 @@ import java.security.MessageDigest
 object AdvancedIndexing {
  const val MODEL_FILE="embeddinggemma-2-text-vision-440m.litertlm"
  const val MODEL_ID="embeddinggemma-2-text-vision-440m@538e"
- const val EXPECTED_SHA256="92dc87fa11c7e40b81e54172eb446753d971233369772b024668ba673f762eb0"
+ const val EXPECTED_SHA256="92dcbea108899e5d6e30d919b0744f90d9967e80c67a4ab5503ac16d54f62eb0"
  const val OFFICIAL_SOURCE="https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm"
  const val DOWNLOAD_URL="$OFFICIAL_SOURCE/resolve/main/embeddinggemma-2-text-vision-440m.litertlm"
  fun modelFile(context:Context)=File(context.filesDir,"models/$MODEL_FILE")

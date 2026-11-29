@@ -21,7 +21,7 @@ data class UiState(val status:String="Ready",val coverage:IndexCoverage=IndexCov
 class MainViewModel(app:Application):AndroidViewModel(app){
  private val store=IndexStore(app);private val indexer=ContentIndexer(app,store);private val _state=MutableStateFlow(UiState());val state=_state.asStateFlow()
  private var lastQuery:String=""
- init{refresh()}
+ init{if(store.setting("advanced_enabled")==null&&AdvancedIndexing.isVerified(app)){store.setSetting("advanced_enabled","true");store.setSetting("advanced_paused","false");AdvancedIndexing.schedule(app)};refresh()}
  fun refresh(){_state.value=_state.value.copy(coverage=store.coverage(),advancedEnabled=store.setting("advanced_enabled")=="true",advancedPaused=store.setting("advanced_paused")=="true",advancedReady=AdvancedIndexing.isVerified(getApplication()))}
  fun index(){if(_state.value.progress!=null)return;viewModelScope.launch{_state.value=_state.value.copy(status="Building private index",progress=0f);indexer.index{d,t->_state.value=_state.value.copy(progress=if(t==0)1f else d.toFloat()/t,coverage=store.coverage())};refresh();_state.value=_state.value.copy(status="Ready",progress=null)}}
  fun voiceState(value:String){val stage=when(value){"Listening"->VoiceStage.LISTENING;"Understanding"->VoiceStage.TRANSCRIBING;else->if(value.startsWith("Voice")||value.contains("catch"))VoiceStage.ERROR else VoiceStage.IDLE};_state.value=_state.value.copy(stage=stage,status=value)}
