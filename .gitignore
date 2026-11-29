@@ -3,6 +3,8 @@ __pycache__/
 .pytest_cache/
 *.pyc
 data/
+data_personal/
+data_smalltest/
 !android/app/src/main/java/ai/flowfiles/android/data/
 !android/app/src/main/java/ai/flowfiles/android/data/*.kt
 .env

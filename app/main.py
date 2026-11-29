@@ -28,6 +28,28 @@ from app.voice import SPEECH, BULBUL, TranscriptionError
 from app.runtime import VOICE_ACTIVE
 from app.vision import VisualCLIP
 
+# Load local configuration without adding a dependency. Existing process
+# environment variables always win; secrets remain server-side and are never
+# returned to the browser.
+def load_local_env() -> None:
+    env_file = Path(__file__).parents[1] / ".env"
+    if not env_file.is_file():
+        return
+    try:
+        for raw in env_file.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            key = key.strip()
+            value = value.strip().strip('"').strip("'")
+            if key and key not in os.environ:
+                os.environ[key] = value
+    except OSError:
+        return
+
+
+load_local_env()
 BASE = Path(os.getenv("FLOWFILES_DATA", Path(__file__).parents[1] / "data")).resolve()
 STATIC = Path(__file__).parent / "static"
 SESSION_RE = re.compile(r"^[a-f0-9]{32}$")

@@ -21,6 +21,39 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 3000
 
 Open <http://localhost:3000>. No `.env` or API key is required. The default workspace is isolated synthetic data; FlowFiles never accesses arbitrary computer folders.
 
+## Test a real desktop folder (Windows PowerShell)
+
+To test personal files locally, create a dedicated folder first so the application has an explicit, bounded scope:
+
+```powershell
+mkdir "$HOME\Desktop\smalltest"
+# Copy a few PDFs, DOCX/TXT files, screenshots and photographs into smalltest.
+cd WisprFlow
+python -m pip install -r requirements.txt
+```
+
+Create a local `.env` file (never commit it) with:
+
+```env
+FLOWFILES_MODE=personal
+FLOWFILES_LOCAL_ROOT=C:\Users\YOUR_NAME\Desktop\smalltest
+FLOWFILES_DATA=C:\Users\YOUR_NAME\Desktop\WisprFlow\data_personal
+FLOWFILES_PERSONAL_PORT=3001
+FLOWFILES_LOCAL_TOKEN=replace-with-a-random-token
+FLOWFILES_STT_PROVIDER=auto
+SARVAM_STT_MODE=codemix
+# Optional; keep server-side only:
+# SARVAM_API_KEY=your-key
+```
+
+Generate a token with `python -c "import secrets; print(secrets.token_hex(32))"`, then start from the repository directory:
+
+```powershell
+python -m uvicorn app.main:app --host 127.0.0.1 --port 3001
+```
+
+Open `http://127.0.0.1:3001/?token=YOUR_TOKEN`. The header must say **Personal workspace** and name the authorized folder. Only files inside `smalltest` are indexed; the server is loopback-only. Use `FLOWFILES_STT_PROVIDER=sarvam` for strict Sarvam-only testing, or `auto` to permit the local fallback. Never place `.env`, `data_*`, personal files, model caches or API keys in Git.
+
 For stronger English, Hindi, Kannada, and code-mixed speech recognition, optionally set `SARVAM_API_KEY` and leave `FLOWFILES_STT_PROVIDER=auto`. FlowFiles will use Sarvam Saaras v4 and visibly report the active provider. Set `FLOWFILES_STT_PROVIDER=local` to remain fully offline, or `sarvam` to require Sarvam and fail explicitly instead of falling back. Never put the key in source control.
 
 Cloud audio is sent only after the browser asks for consent. Declining keeps `auto` mode local; `local` mode never contacts Sarvam. `SARVAM_STT_MODE=codemix` is the default because it preserves English technical terms inside Hindi/Kannada commands; `transcribe`, `translit`, and `verbatim` remain configurable for measured comparisons.
