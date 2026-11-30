@@ -62,6 +62,27 @@ Start-Process "http://127.0.0.1:3000/?token=$env:FLOWFILES_LOCAL_TOKEN"
 
 Only the selected folder is mounted. The service binds to loopback and persists its SQLite index in a named volume. Stop it with `docker compose -f docker-compose.folder.yml down`.
 
+## Deploy a public demo on Railway
+
+Railway is suitable for a **demo-mode** deployment. Deploy the repository as a Docker service; Railway will use the included `Dockerfile` and the `$PORT` environment variable.
+
+1. Create a Railway project and deploy this GitHub repository.
+2. Add a persistent volume mounted at `/data` (1 GB or more).
+3. Set these variables in Railway—never commit them:
+
+   ```text
+   FLOWFILES_MODE=demo
+   FLOWFILES_DATA=/data
+   FLOWFILES_STT_PROVIDER=local
+   SARVAM_STT_MODE=codemix
+   ```
+
+4. Wait for the `/api/health` check to pass, then open the generated HTTPS domain.
+
+For a Sarvam demo, add `SARVAM_API_KEY` as a Railway secret and use `FLOWFILES_STT_PROVIDER=auto`; browser cloud-audio consent is still required. Do not deploy personal folders, mount a home directory, or expose a personal-mode token publicly. Railway instances are appropriate for sanitized demo fixtures; personal-file evaluation should remain loopback-only or run on a private machine.
+
+The included `render.yaml` documents equivalent container settings for other Docker hosts. Railway, Render, and similar hosts may need at least 2 GB RAM for the full MiniLM/CLIP/Whisper stack.
+
 ## Try it
 
 - “Find my notes about attention mechanisms.”
