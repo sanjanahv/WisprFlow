@@ -137,6 +137,23 @@ python scripts/browser_smoke.py
 
 The repository contains synthetic fixtures and sanitized test assets only. See [`docs/TEST_REPORT.md`](docs/TEST_REPORT.md), [`docs/PRIVACY.md`](docs/PRIVACY.md), and [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md).
 
+## Hackathon runtime checklist
+
+- `docker-compose.yml` starts the app with one command and maps host port `3000` to the application port.
+- The container opens the FlowFiles interface, not a default server page; `/api/health` is used for readiness.
+- Demo startup does not require `.env`, API keys, or cloud credentials. Missing Sarvam configuration is handled as an unavailable optional provider.
+- `.env.example` documents every supported variable with placeholders only.
+- The image runs as a non-root `flowfiles` user and stores runtime state in `/data`.
+- The public repository contains source, tests, Docker configuration, synthetic fixtures, and sanitized assets—not personal files, model weights, caches, credentials, or private engineering instructions.
+
+To smoke-test the container locally:
+
+```bash
+docker compose up --build -d
+curl http://127.0.0.1:3000/api/health
+docker compose down
+```
+
 ## Status
 
 FlowFiles is a hackathon prototype under active evaluation. Known limitations include CPU-heavy uncached visual indexing, provider/network variability for Sarvam, and the need for human-recorded multilingual voice validation on the target machine.
