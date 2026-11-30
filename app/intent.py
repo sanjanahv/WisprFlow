@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Literal
 
-Action = Literal["search", "move", "confirm", "cancel", "undo", "open", "help", "unknown"]
+Action = Literal["search", "move", "duplicates", "confirm", "cancel", "undo", "open", "help", "unknown"]
 
 
 @dataclass(frozen=True)
@@ -26,6 +26,7 @@ ACTION_PATTERNS = {
     "cancel": r"^(no|cancel|stop|never mind|nahi|ಬೇಡ|ರದ್ದು|ನಿಲ್ಲಿಸು|नहीं|रद्द करो)[.! ]*$",
     "move": r"\b(move|put|organize|shift|haaku|dalo|daal)\b|ಹಾಕು|ಸರಿಸು|ವರ್ಗಾಯಿಸು|रखो|डालो|स्थानांतरित|व्यवस्थित",
     "open": r"\b(open|preview)\b|ತೆರೆ|खोलो",
+    "duplicates": r"\b(duplicate|duplicates|copies|same files)\b|डुप्लिकेट|प्रतियां|ನಕಲು",
 }
 
 ORDINALS = {
@@ -79,6 +80,8 @@ def parse_intent(text: str) -> Intent:
     selection = next((ORDINALS[word] for word in sorted(ORDINALS, key=len, reverse=True) if re.search(rf"(?<!\w){re.escape(word)}(?!\w)", low)), None)
     if re.search(ACTION_PATTERNS["open"], low, re.I):
         return Intent(action="open", selection=selection, uncertainties=[] if selection is not None else ["selection"])
+    if re.search(ACTION_PATTERNS["duplicates"], low, re.I):
+        return Intent(action="duplicates", topic=_normalize_topic(value), language_hint="kn" if re.search(r"[\u0c80-\u0cff]", value) else "hi" if re.search(r"[\u0900-\u097f]", value) else "en")
     action: Action = "move" if re.search(ACTION_PATTERNS["move"], low, re.I) else "search"
     exclusions = []
     if re.search(r"(except|leave out|exclude|ಬಿಟ್ಟು|छोड़).*(survey|review|ಸಮೀಕ್ಷೆ|सर्वे)", value, re.I):

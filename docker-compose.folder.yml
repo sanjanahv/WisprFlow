@@ -1,0 +1,22 @@
+services:
+  flowfiles:
+    build: .
+    ports:
+      - "127.0.0.1:${FLOWFILES_PORT:-3000}:3000"
+    environment:
+      FLOWFILES_MODE: personal
+      FLOWFILES_LOCAL_ROOT: /workspace
+      FLOWFILES_LOCAL_TOKEN: ${FLOWFILES_LOCAL_TOKEN:?Set FLOWFILES_LOCAL_TOKEN in the shell}
+      FLOWFILES_DOCKER_PERSONAL: "1"
+      FLOWFILES_DATA: /data
+      FLOWFILES_STT_PROVIDER: ${FLOWFILES_STT_PROVIDER:-auto}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      SARVAM_STT_MODE: ${SARVAM_STT_MODE:-codemix}
+      SARVAM_TIMEOUT_SECONDS: ${SARVAM_TIMEOUT_SECONDS:-8}
+    volumes:
+      - "${FLOWFILES_FOLDER:?Set FLOWFILES_FOLDER to the folder to authorize}:/workspace:ro"
+      - flowfiles-folder-data:/data
+    restart: unless-stopped
+
+volumes:
+  flowfiles-folder-data:

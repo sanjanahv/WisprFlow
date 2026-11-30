@@ -47,3 +47,15 @@ def test_visual_vectors_retrieve_opaque_non_text_image_incrementally(tmp_path: P
     assert index.search("find a blue lake photograph", limit=2)[0]["name"] == "z_882.png"
     second = index.refresh()
     assert second["indexed"] == 0 and second["unchanged"] == 2
+
+
+def test_visual_concepts_hydrate_after_restart(tmp_path: Path):
+    image = tmp_path / "opaque.png"
+    Image.new("RGB", (20, 20), "red").save(image)
+    first = Index(tmp_path, EmptyTextEmbeddings(), PixelVisualEmbeddings())
+    first.refresh()
+    restarted_provider = PixelVisualEmbeddings()
+    restarted_provider.clip_concepts = {}
+    second = Index(tmp_path, EmptyTextEmbeddings(), restarted_provider)
+    second.refresh()
+    assert "red object" in restarted_provider.clip_concepts

@@ -5,6 +5,8 @@ __pycache__/
 data/
 data_personal/
 data_smalltest/
+data_gst_benchmark/
+.pytest_tmp/
 !android/app/src/main/java/ai/flowfiles/android/data/
 !android/app/src/main/java/ai/flowfiles/android/data/*.kt
 .env

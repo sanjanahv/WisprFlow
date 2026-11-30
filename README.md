@@ -21,6 +21,21 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 3000
 
 Open <http://localhost:3000>. No `.env` or API key is required. The default workspace is isolated synthetic data; FlowFiles never accesses arbitrary computer folders.
 
+### Run against one chosen folder with Docker
+
+Use the folder compose profile for a self-contained local evaluation. It mounts only the folder you specify at `/workspace`, keeps a separate persistent index volume, binds the service to loopback, and requires a local token.
+
+PowerShell:
+
+```powershell
+$env:FLOWFILES_FOLDER = 'C:\Users\you\Desktop\FlowFiles_Test'
+$env:FLOWFILES_LOCAL_TOKEN = (python -c "import secrets; print(secrets.token_hex(24))")
+docker compose -f docker-compose.folder.yml up --build -d
+Start-Process "http://127.0.0.1:3000/?token=$env:FLOWFILES_LOCAL_TOKEN"
+```
+
+Create `FlowFiles_Test` yourself and place only files you want indexed inside it. The container runs in personal mode, uses that folder as its only authorized root, and stores its SQLite index in the named `flowfiles-folder-data` volume. Stop it with `docker compose -f docker-compose.folder.yml down`; add `-v` only if you intentionally want to discard that benchmark index. Do not put API keys in the compose file or commit them.
+
 ## Test a real desktop folder (Windows PowerShell)
 
 To test personal files locally, create a dedicated folder first so the application has an explicit, bounded scope:

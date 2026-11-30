@@ -18,6 +18,8 @@ let timerId = null;
 let audioContext = null;
 let animationId = null;
 let capabilities = null;
+let speechDetectedAt = 0;
+let silenceSince = 0;
 
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>'"]/g, (char) => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;"
@@ -95,7 +97,7 @@ async function speak(message, lang = "en-IN") {
   }
   window.speechSynthesis?.cancel();
 
-  // Try server-side Sarvam Bulbul v4 Flash first
+  // Sarvam is authoritative when configured; never silently switch providers.
   try {
     const res = await fetch("/api/voice/speak", {
       method: "POST",
@@ -110,15 +112,9 @@ async function speak(message, lang = "en-IN") {
         return;
       }
     }
+    toast("Sarvam voice unavailable; spoken feedback is muted.");
   } catch (err) {
-    // Fallback below
-  }
-
-  // Local Web Speech synthesis fallback
-  if ("speechSynthesis" in window) {
-    const utterance = new SpeechSynthesisUtterance(message);
-    utterance.rate = 1.15;
-    window.speechSynthesis.speak(utterance);
+    toast("Sarvam voice unavailable; spoken feedback is muted.");
   }
 }
 
@@ -135,7 +131,7 @@ function show(data) {
     setStage("completed", "Preview opened.");
   }
   if (data.type === "plan") {
-    output.innerHTML = `<article class="plan"><span class="plan-kicker">ONE APPROVAL · ${data.files.length} FILES</span><h3>${escapeHtml(data.message)}</h3><ul>${data.files.map((file) => `<li>${escapeHtml(file.id)}</li>`).join("")}</ul><div class="actions"><button id="confirm">Confirm move</button><button class="secondary" id="cancel">Cancel</button></div></article>`;
+    output.innerHTML = `<article class="plan"><span class="plan-kicker">ONE APPROVAL · ${data.files.length} FILES</span><h3>${escapeHtml(data.message)}</h3><ul>${data.files.map((file) => { const evidence = file.evidence || {}; const details = [evidence.vendor, evidence.date, evidence.invoice_number].filter(Boolean).join(" · "); return `<li><span>${escapeHtml(file.id)}</span><small class="plan-target">→ ${escapeHtml(file.target || data.destination)}${details ? ` · ${escapeHtml(details)}` : ""}</small></li>`; }).join("")}</ul><div class="actions"><button id="confirm">Confirm move</button><button class="secondary" id="cancel">Cancel</button></div></article>`;
     $("#confirm").onclick = () => confirmPlan(data.plan_id);
     $("#cancel").onclick = () => cancelPlan(data.plan_id);
     setStage("confirmation", "Review the exact files, then confirm once or say cancel.");
@@ -221,6 +217,11 @@ function drawWave(stream) {
   source.connect(analyser);
   const draw = () => {
     analyser.getByteTimeDomainData(data);
+    let energy = 0;
+    data.forEach((value) => { const centered = (value - 128) / 128; energy += centered * centered; });
+    const level = Math.sqrt(energy / data.length);
+    if (level > 0.025) { speechDetectedAt ||= performance.now(); silenceSince = 0; }
+    else if (speechDetectedAt && !silenceSince) silenceSince = performance.now();
     context.clearRect(0, 0, waveform.width, waveform.height);
     context.strokeStyle = "#aab7ff";
     context.lineWidth = 2;
@@ -259,8 +260,13 @@ async function startRecording() {
     recorder = new MediaRecorder(stream, type ? {mimeType: type} : undefined);
     chunks = [];
     cancelled = false;
+    let stopHandled = false;
+    speechDetectedAt = 0;
+    silenceSince = 0;
     recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
     recorder.onstop = async () => {
+      if (stopHandled) return;
+      stopHandled = true;
       stopVisuals();
       stream.getTracks().forEach((track) => track.stop());
       if (cancelled) { setStage("cancelled", "Recording cancelled. No command was sent."); return; }
@@ -287,7 +293,8 @@ async function startRecording() {
     timerId = setInterval(() => {
       const seconds = Math.floor((performance.now() - recordStarted) / 1000);
       timer.textContent = `0:${String(seconds).padStart(2, "0")}`;
-      if (seconds >= 30) recorder.stop();
+      const quietFor = silenceSince ? performance.now() - silenceSince : 0;
+      if (seconds >= 30 || (speechDetectedAt && seconds >= 1 && quietFor >= 1200) || (!speechDetectedAt && seconds >= 4)) recorder.stop();
     }, 250);
   } catch (error) {
     show({type: "error", message: `Microphone unavailable: ${error.message}`});

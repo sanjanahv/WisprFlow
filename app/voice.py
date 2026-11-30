@@ -79,9 +79,15 @@ class SarvamSaaras:
 
 
 class SarvamBulbulTTS:
-    """Natural multilingual TTS with Sarvam Bulbul v4 Flash, fallback to client synthesis."""
+    """Natural multilingual TTS with Sarvam Bulbul v4 Flash.
+
+    The browser must not silently switch speech providers when Sarvam is
+    configured; callers receive an explicit error and can keep spoken output
+    muted instead.
+    """
     name, model = "sarvam", "bulbul:v4-flash"
     endpoint = os.getenv("SARVAM_TTS_URL", "https://api.sarvam.ai/text-to-speech")
+    _request_lock = threading.Lock()
 
     @property
     def api_key(self):
@@ -90,13 +96,14 @@ class SarvamBulbulTTS:
     def ready(self):
         return bool(self.api_key)
 
-    def synthesize(self, text: str, language_code: str = "en-IN") -> dict:
+    def synthesize(self, text: str, language_code: str = "en-IN", speaker: str | None = None) -> dict:
+        started = time.perf_counter()
         if not self.api_key:
-            return {"audio_base64": None, "provider": "client", "error": "SARVAM_API_KEY not configured"}
+            return {"audio_base64": None, "provider": "sarvam", "error": "SARVAM_API_KEY not configured"}
         payload = {
             "text": text[:500],
             "language_code": language_code,
-            "speaker": "simran_en_customer",
+            "speaker": speaker or os.getenv("SARVAM_TTS_SPEAKER", "simran_en_customer"),
             "pitch": 0,
             "pace": 1.05,
             "loudness": 1.2,
@@ -113,14 +120,16 @@ class SarvamBulbulTTS:
             headers={"api-subscription-key": self.api_key, "Content-Type": "application/json", "Accept": "application/json"}
         )
         try:
-            with urllib.request.urlopen(request, timeout=8.0) as resp:
+            # Serialize synthesis requests so a repeated click cannot overlap
+            # cloud calls or produce out-of-order spoken feedback.
+            with self._request_lock, urllib.request.urlopen(request, timeout=8.0) as resp:
                 result = json.loads(resp.read().decode())
                 audios = result.get("audios") or []
                 if audios:
-                    return {"audio_base64": audios[0], "provider": "sarvam", "format": "wav"}
+                    return {"audio_base64": audios[0], "provider": "sarvam", "format": "wav", "speaker": payload["speaker"], "tts_seconds": round(time.perf_counter() - started, 3)}
         except Exception as exc:
-            return {"audio_base64": None, "provider": "client", "error": str(exc)}
-        return {"audio_base64": None, "provider": "client"}
+            return {"audio_base64": None, "provider": "sarvam", "error": "Sarvam TTS is temporarily unavailable", "tts_seconds": round(time.perf_counter() - started, 3)}
+        return {"audio_base64": None, "provider": "sarvam", "error": "Sarvam returned no audio", "tts_seconds": round(time.perf_counter() - started, 3)}
 
 
 BULBUL = SarvamBulbulTTS()

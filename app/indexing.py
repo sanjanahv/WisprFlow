@@ -221,6 +221,15 @@ class Index:
             existing = {row["relative_path"]: row for row in db.execute("SELECT * FROM files")}
             visual_existing = {row["relative_path"] for row in db.execute("SELECT f.relative_path FROM visuals v JOIN files f ON f.id=v.file_id WHERE v.model_id=?", (self.visual_provider.model_id,))} if self.visual_provider else set()
             concept_count = db.execute("SELECT COUNT(*) FROM visual_concepts WHERE model_id=?", (self.visual_provider.model_id,)).fetchone()[0] if self.visual_provider else 0
+            # Hydrate persisted concept vectors after a process restart.  Without
+            # this, an already-indexed workspace could skip visual encoding yet
+            # leave the provider with an empty in-memory concept cache.
+            if self.visual_provider and concept_count and not self.visual_provider.clip_concepts:
+                rows = db.execute("SELECT label, vector FROM visual_concepts WHERE model_id=?", (self.visual_provider.model_id,)).fetchall()
+                self.visual_provider.clip_concepts = {
+                    row["label"]: np.frombuffer(row["vector"], dtype=np.float32).copy()
+                    for row in rows
+                }
             for ordinal, path in enumerate(candidates, 1):
                 relative = path.relative_to(self.root).as_posix()
                 discovered.add(relative)
@@ -400,6 +409,37 @@ class Index:
         with self._progress_lock:
             progress = dict(self._progress)
         return {"total": sum(counts.values()), "indexed": counts.get("ready", 0), "failed": counts.get("failed", 0), "chunks": chunks_count, "visuals": visuals_count, "model": self.provider.model_id, "visual_model": self.visual_provider.model_id if self.visual_provider else None, "progress": progress}
+
+    def duplicate_groups(self, near_threshold: float = 0.985) -> list[list[dict]]:
+        """Return exact byte duplicates and high-confidence image near-duplicates.
+
+        This is read-only; callers still need the normal confirmation flow for
+        any subsequent organization action.
+        """
+        groups: list[list[dict]] = []
+        with self.connect() as db:
+            exact = db.execute("SELECT content_hash, GROUP_CONCAT(relative_path, char(10)) paths, COUNT(*) n FROM files WHERE status='ready' GROUP BY content_hash HAVING n > 1").fetchall()
+            for row in exact:
+                groups.append([{"id": path, "kind": "exact", "hash": row["content_hash"]} for path in row["paths"].split("\n")])
+            if self.visual_provider:
+                rows = db.execute("SELECT f.relative_path, v.vector FROM visuals v JOIN files f ON f.id=v.file_id WHERE f.status='ready' AND v.model_id=?", (self.visual_provider.model_id,)).fetchall()
+                vectors = [(row["relative_path"], np.frombuffer(row["vector"], dtype=np.float32)) for row in rows]
+                used: set[str] = set()
+                for index, (relative, vector) in enumerate(vectors):
+                    if relative in used:
+                        continue
+                    matches = [{"id": relative, "kind": "near"}]
+                    norm = max(float(np.linalg.norm(vector)), 1e-8)
+                    for other, other_vector in vectors[index + 1:]:
+                        if other in used:
+                            continue
+                        score = float(np.dot(vector, other_vector) / (norm * max(float(np.linalg.norm(other_vector)), 1e-8)))
+                        if score >= near_threshold:
+                            matches.append({"id": other, "kind": "near", "similarity": round(score, 4)})
+                    if len(matches) > 1:
+                        used.update(item["id"] for item in matches)
+                        groups.append(matches)
+        return groups
 
     def mark_refresh_error(self) -> None:
         with self._progress_lock:

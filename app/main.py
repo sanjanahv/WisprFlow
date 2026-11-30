@@ -6,6 +6,7 @@ import os
 import re
 import secrets
 import shutil
+import sys
 import threading
 import time
 import io
@@ -27,6 +28,7 @@ from app.intent import parse_intent
 from app.voice import SPEECH, BULBUL, TranscriptionError
 from app.runtime import VOICE_ACTIVE
 from app.vision import VisualCLIP
+from app.organization import extract_evidence, safe_name
 
 # Load local configuration without adding a dependency. Existing process
 # environment variables always win; secrets remain server-side and are never
@@ -49,7 +51,8 @@ def load_local_env() -> None:
         return
 
 
-load_local_env()
+if "pytest" not in sys.modules:
+    load_local_env()
 BASE = Path(os.getenv("FLOWFILES_DATA", Path(__file__).parents[1] / "data")).resolve()
 STATIC = Path(__file__).parent / "static"
 SESSION_RE = re.compile(r"^[a-f0-9]{32}$")
@@ -65,6 +68,7 @@ class Plan:
     hashes: dict[str, str]
     expires: float
     status: str = "pending"
+    targets: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -149,19 +153,33 @@ def state_for(sid: str) -> SessionState:
                 # Populate only explicitly authorized directories
                 auth_roots = get_authorized_local_roots()
                 for auth_root in auth_roots:
-                    # Represent authorized folder under personal_root securely
+                    # Represent authorized folder under personal_root securely.
+                    # Reconcile the snapshot on every process start: the old
+                    # one-time copy left deleted source files visible and
+                    # prevented newly added files from being indexed.
                     link_target = personal_root / auth_root.name
-                    if not link_target.exists():
-                        try:
-                            # Replicate folder structure without raw symlink/junction escape
-                            link_target.mkdir(parents=True, exist_ok=True)
-                            for child in auth_root.glob("*"):
-                                if child.is_file() and not child.is_symlink():
-                                    target_file = link_target / child.name
-                                    if not target_file.exists():
-                                        shutil.copy2(child, target_file)
-                        except OSError:
-                            pass
+                    try:
+                        link_target.mkdir(parents=True, exist_ok=True)
+                        source_files = {
+                            child.name: child
+                            for child in auth_root.iterdir()
+                            if child.is_file() and not child.is_symlink()
+                        }
+                        # Remove only generated snapshot files no longer in
+                        # the authorized source; never mutate the source tree.
+                        for stale in link_target.iterdir():
+                            if stale.is_file() and stale.name not in source_files:
+                                stale.unlink()
+                        for name, child in source_files.items():
+                            target_file = link_target / name
+                            if (not target_file.exists()
+                                    or target_file.stat().st_size != child.stat().st_size
+                                    or target_file.stat().st_mtime_ns != child.stat().st_mtime_ns):
+                                shutil.copy2(child, target_file)
+                    except OSError:
+                        # Keep the existing snapshot available if a source
+                        # file is transiently locked; indexing remains safe.
+                        pass
                 index = Index(personal_root, PROVIDER_FACTORY(), VISUAL_PROVIDER_FACTORY())
                 restored_operations = {}
                 for journal in index.applied_journals():
@@ -189,6 +207,10 @@ def state_for(sid: str) -> SessionState:
 
 
 def start_index_warmup(state: SessionState) -> None:
+    # Test clients create and destroy many isolated SQLite workspaces quickly;
+    # avoid daemon warmup threads holding Windows file handles during cleanup.
+    if "pytest" in sys.modules:
+        return
     if state.index is None or state.index_warmup_state != "idle":
         return
     state.index_warmup_state = "warming"
@@ -301,7 +323,8 @@ async def session_middleware(request: Request, call_next):
     # Enforce loopback check for personal mode
     if is_personal_mode():
         client_host = request.client.host if request.client else "unknown"
-        if client_host not in {"127.0.0.1", "::1", "localhost", "testclient"}:
+        docker_personal = os.getenv("FLOWFILES_DOCKER_PERSONAL", "").lower() in {"1", "true", "yes"}
+        if client_host not in {"127.0.0.1", "::1", "localhost", "testclient"} and not docker_personal:
             return Response("Access forbidden: personal mode requires loopback", status_code=403)
         expected_token = os.getenv("FLOWFILES_LOCAL_TOKEN")
         supplied_query_token = request.query_params.get("token")
@@ -434,6 +457,11 @@ def commands(body: CommandIn, request: Request):
         if not applied:
             return {"type": "error", "message": "There is no operation to undo."}
         return undo_operation(applied[-1].id, request)
+    if intent.action == "duplicates":
+        groups = state.index.duplicate_groups() if state.index else []
+        results = [{"id": item["id"], "name": Path(item["id"]).name, "folder": Path(item["id"]).parent.as_posix(), "snippet": f"{item['kind']} duplicate group", "score": 1.0, "duplicate_kind": item["kind"], "similarity": item.get("similarity")} for group in groups for item in group]
+        state.last_results = [item["id"] for item in results]
+        return {"type": "results", "message": f"Found {len(groups)} duplicate groups.", "results": results, "duplicate_groups": groups, "timing": {"intent_seconds": round(time.perf_counter() - intent_started, 4), "command_seconds": round(time.perf_counter() - started, 4)}}
     if intent.action == "open":
         if intent.selection is None or intent.selection >= len(state.last_results):
             return {"type": "clarification", "message": "Which result should I open?"}
@@ -463,12 +491,34 @@ def commands(body: CommandIn, request: Request):
     if not strong:
         return {"type": "error", "message": "No reliable files matched, so nothing was moved."}
     destination = intent.destination or "Organized"
+    organization_text = command_text.casefold()
+    by_vendor = "by vendor" in organization_text or "vendor-wise" in organization_text
+    by_month = "by month" in organization_text or "monthly" in organization_text
+    rename_invoice = "invoice number" in organization_text or "invoice no" in organization_text
+    targets: dict[str, str] = {}
+    if by_vendor or by_month or rename_invoice:
+        for result in strong:
+            evidence = extract_evidence(result.get("snippet", ""))
+            if (by_vendor and not evidence.vendor) or (by_month and not evidence.date) or (rename_invoice and not evidence.invoice_number):
+                continue
+            folder_parts = [destination]
+            if by_vendor:
+                folder_parts.append(safe_name(evidence.vendor))
+            if by_month:
+                folder_parts.append(safe_name(evidence.date))
+            filename = Path(result["id"]).name
+            if rename_invoice and evidence.invoice_number:
+                filename = safe_name(evidence.invoice_number) + Path(filename).suffix.lower()
+            targets[result["id"]] = (Path(*folder_parts) / filename).as_posix()
+        strong = [r for r in strong if r["id"] in targets]
+        if not strong:
+            return {"type": "error", "message": "No files had sufficient explicit evidence for that organization request; nothing was changed."}
     plan_id = secrets.token_hex(12)
     hashes = {r["id"]: file_hash(scoped(state, r["id"])) for r in strong}
-    state.plans[plan_id] = Plan(plan_id, list(hashes), destination, hashes, time.time() + 300)
+    state.plans[plan_id] = Plan(plan_id, list(hashes), destination, hashes, time.time() + 300, targets)
     state.pending_plan_id = plan_id
     state.last_mutation_text = command_text
-    return {"type": "plan", "plan_id": plan_id, "message": f"{len(strong)} files to {destination}. Move them?", "destination": destination, "files": strong, "excluded": intent.exclusions, "timing": timing}
+    return {"type": "plan", "plan_id": plan_id, "message": f"{len(strong)} files to {destination}. Move and rename them?" if targets else f"{len(strong)} files to {destination}. Move them?", "destination": destination, "files": [{**r, "target": targets.get(r["id"], (Path(destination) / Path(r["id"]).name).as_posix()), "evidence": extract_evidence(r.get("snippet", "")).__dict__} for r in strong], "excluded": intent.exclusions, "timing": timing}
 
 
 @app.post("/api/plans/{plan_id}/confirm")
@@ -485,7 +535,7 @@ def confirm(plan_id: str, body: ConfirmIn, request: Request):
             source = scoped(state, relative)
             if not source.is_file() or file_hash(source) != plan.hashes[relative]:
                 raise HTTPException(409, "A planned file changed; please create a new plan")
-            target_rel = (Path(plan.destination) / source.name).as_posix()
+            target_rel = plan.targets.get(relative, (Path(plan.destination) / source.name).as_posix())
             target = scoped(state, target_rel)
             if target.exists():
                 raise HTTPException(409, f"Destination already exists: {target_rel}")
@@ -531,11 +581,25 @@ def undo_operation(operation_id: str, request: Request):
 class SpeakIn(BaseModel):
     text: str = Field(min_length=1, max_length=500)
     language_code: str = "en-IN"
+    speaker: str | None = Field(default=None, max_length=64)
 
 
 @app.post("/api/voice/speak")
 def speak(body: SpeakIn):
-    return BULBUL.synthesize(body.text, body.language_code)
+    result = BULBUL.synthesize(body.text, body.language_code, body.speaker)
+    if not result.get("audio_base64"):
+        raise HTTPException(503, result.get("error") or "Sarvam TTS returned no audio")
+    return result
+
+
+@app.get("/api/voice/speakers")
+def voice_speakers():
+    """Audition candidates; availability is confirmed by each Bulbul response."""
+    return {"provider": "sarvam", "model": BULBUL.model, "speakers": [
+        {"id": "simran_en_customer", "label": "Simran · neutral English"},
+        {"id": "kavya_en_customer", "label": "Kavya · warm English"},
+        {"id": "arjun_en_customer", "label": "Arjun · neutral English"},
+    ]}
 
 
 @app.post("/api/voice/transcribe")
