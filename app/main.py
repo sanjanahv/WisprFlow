@@ -515,7 +515,18 @@ def commands(body: CommandIn, request: Request):
             return {"type": "error", "message": "No files had sufficient explicit evidence for that organization request; nothing was changed."}
     plan_id = secrets.token_hex(12)
     hashes = {r["id"]: file_hash(scoped(state, r["id"])) for r in strong}
-    state.plans[plan_id] = Plan(plan_id, list(hashes), destination, hashes, time.time() + 300, targets)
+    # Use keywords here: ``status`` precedes ``targets`` in the dataclass.
+    # Passing targets positionally silently set status to a dict, causing
+    # every confirmation to be rejected as a non-pending plan.
+    state.plans[plan_id] = Plan(
+        id=plan_id,
+        files=list(hashes),
+        destination=destination,
+        hashes=hashes,
+        expires=time.time() + 300,
+        status="pending",
+        targets=targets,
+    )
     state.pending_plan_id = plan_id
     state.last_mutation_text = command_text
     return {"type": "plan", "plan_id": plan_id, "message": f"{len(strong)} files to {destination}. Move and rename them?" if targets else f"{len(strong)} files to {destination}. Move them?", "destination": destination, "files": [{**r, "target": targets.get(r["id"], (Path(destination) / Path(r["id"]).name).as_posix()), "evidence": extract_evidence(r.get("snippet", "")).__dict__} for r in strong], "excluded": intent.exclusions, "timing": timing}
