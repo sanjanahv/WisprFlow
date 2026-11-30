@@ -95,27 +95,52 @@ Read-only searches execute immediately. Mutations produce one consolidated previ
 
 ## Architecture
 
-```text
-microphone / typed command
-        ↓
-Sarvam Saaras or local STT → bounded intent + constraints
-        ↓
-FTS5 + OCR + MiniLM + metadata + CLIP hybrid retrieval
-        ↓
-results or organization plan → confirmation → journaled operation → undo
+```mermaid
+flowchart LR
+    U[Voice or typed instruction] --> S[Consent-gated speech layer]
+    S --> I[Intent + constraints]
+    U --> I
+    I --> R[Hybrid retrieval]
+    R --> F[SQLite FTS5]
+    R --> M[Multilingual MiniLM]
+    R --> O[OCR + metadata]
+    R --> V[CLIP visual vectors]
+    F --> K[Ranked candidates]
+    M --> K
+    O --> K
+    V --> K
+    K --> Q{Read-only or mutation?}
+    Q -->|Search| P[Preview and open]
+    Q -->|Organize| C[One confirmation]
+    C --> X[Hash-checked file operation]
+    X --> J[Persistent journal]
+    J --> Z[Undo]
 ```
 
-Indexing is incremental. Text and image vectors persist in SQLite, while heavy visual inference is isolated from the voice request path. The UI reports real indexing coverage and active speech provider.
+### What happens after you speak
 
-## Android prototype
+1. The browser captures real microphone audio only after permission and cloud-consent checks.
+2. Saaras v4 transcribes multilingual or code-mixed speech; local Faster-Whisper remains available without an API key.
+3. The intent layer extracts the action, topic, dates, exclusions, file types, destination, and uncertainty.
+4. Retrieval fuses OCR, FTS5, MiniLM semantics, metadata, and CLIP image similarity. Opaque filenames do not prevent content search.
+5. A read-only request opens results immediately. A mutation becomes a visible, bounded plan and waits for one confirmation.
+6. Every applied move is journaled and can be undone after hash verification.
 
-`android/` contains the permission-controlled native prototype using MediaStore/Storage Access Framework, on-device SQLite, and a floating voice capsule:
+Indexing is incremental. Text and image vectors persist in SQLite, while heavy visual inference is isolated from the voice request path. The UI reports real indexing coverage, confidence, latency, and active speech provider.
 
-```bash
-gradle -p android testDebugUnitTest assembleDebug
-```
+### Repository map
 
-The web application is the complete evaluation surface today. Android screen-understanding and accessibility experiments remain permission-controlled research functionality.
+| Path | Purpose |
+| --- | --- |
+| `app/` | FastAPI backend, indexing, retrieval, voice, organization, and safety checks |
+| `app/static/` | Floating voice bar, result previews, progress, and responsive UI |
+| `tests/` | Retrieval, multilingual intent, organization, vision, and voice tests |
+| `scripts/` | Benchmarks, browser smoke checks, fixture/model utilities |
+| `docker-compose.yml` | Key-free demo container |
+| `docker-compose.folder.yml` | Explicit one-folder personal evaluation |
+| `docs/` | Public architecture, privacy, demo, and test evidence |
+
+The current public product is the desktop/web application. Android experiments are intentionally outside this release surface.
 
 ## Privacy and safety
 
